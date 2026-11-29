@@ -21,13 +21,16 @@ from ...core.paths import PROJECT_ROOT
 from ..location_rules import employer_body
 
 MODES = ("focused", "broad")
+# The collector that actually runs is the project's own copy. RAG_COLLECTOR_DIR is only its runtime
+# directory (cache, page cursors, backlog, seek_output/); an old collect_seek.py left there is not used.
+COLLECTOR_SCRIPT = PROJECT_ROOT / "tools" / "seek_collector" / "collect_seek.py"
 
 
 def run_collector(collector_dir, max_pages, max_details, options=(), timeout=3600):
     """Default runner: (returncode, stdout, stderr). Exit code 2 means partial
     errors with output still written; anything else non-zero is a failure.
     `options` are further command-line arguments (mode, filters, known ids)."""
-    completed = subprocess.run([sys.executable, "-X", "utf8", str(PROJECT_ROOT / "tools" / "seek_collector" / "collect_seek.py"), "--output", str(Path(collector_dir) / "seek_output"), "--state-dir", str(collector_dir), "--max-pages", str(max_pages),
+    completed = subprocess.run([sys.executable, "-X", "utf8", str(COLLECTOR_SCRIPT), "--output", str(Path(collector_dir) / "seek_output"), "--state-dir", str(collector_dir), "--max-pages", str(max_pages),
                                 "--max-details", str(max_details), *options], cwd=str(collector_dir),
                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     return completed.returncode, completed.stdout, completed.stderr
@@ -178,8 +181,11 @@ def collect(settings, max_pages=None, max_details=None, runner=run_collector, mo
     drain round: detail requests only, no search page touched."""
     if mode not in MODES:
         raise ValueError(f"未知的搜索模式：{mode}")
-    if not settings.collector_dir or not (Path(settings.collector_dir) / "collect_seek.py").is_file():
-        raise RuntimeError("未配置 SEEK 采集器（RAG_COLLECTOR_DIR），或目录里没有 collect_seek.py")
+    if not settings.collector_dir:
+        raise RuntimeError("未配置 SEEK 采集器的运行目录（RAG_COLLECTOR_DIR）")
+    if not COLLECTOR_SCRIPT.is_file():
+        raise RuntimeError(f"找不到采集器脚本：{COLLECTOR_SCRIPT}")
+    Path(settings.collector_dir).mkdir(parents=True, exist_ok=True)
     default_pages, default_details = mode_limits(settings, mode)
     known_file = write_known_ids(settings, known_ids) if known_ids else None
     pending_file = write_ids(settings, "_seek_pending_ids.txt", list(pending_ids)) if pending_ids else None

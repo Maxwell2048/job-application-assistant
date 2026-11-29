@@ -383,13 +383,13 @@ Pop-Location
 
 `compose.yaml` provides PostgreSQL, the API and an nginx frontend. Model inference stays on the host; create `config.docker.json` from the example and point it at the host endpoint. Published ports bind to loopback. The application has no authentication and is intended for local use. Container configuration is included; cloud deployment and production operations are not claimed.
 
-SQLite is the default single-machine ledger at `state/rag.sqlite`. Set `RAG_DATABASE_URL` to use PostgreSQL. Schema changes are Alembic migrations:
+SQLite is the default single-machine ledger at `state/rag.sqlite`. Set `RAG_DATABASE_URL` to use PostgreSQL. Tables are created and changed only by Alembic migrations, which `start.bat`, the Docker command and the app's start-up all run:
 
 ```powershell
-.\.venv\Scripts\python.exe -m alembic -c backend/alembic.ini upgrade head
+.\.venv\Scripts\python.exe -m backend.app.db.migrate
 ```
 
-Back up an existing database before upgrading. Board and resume lists read cached run summaries from `run_summary_cache`, rebuilt only when a run directory's files change. The table holds derived data and may be deleted at any time.
+It prints what it did and exits with 1 on failure, so `start.bat` stops instead of starting on a broken schema. A ledger whose tables an older version created without recording a revision is recognised: when its tables, columns, keys and indexes match one revision exactly, that revision is recorded (no table is changed) and the later migrations run; otherwise it refuses and lists the differences. Back up an existing database before upgrading. Board and resume lists read cached run summaries from `run_summary_cache`, rebuilt only when a run directory's files change. The table holds derived data and may be deleted at any time.
 
 </details>
 

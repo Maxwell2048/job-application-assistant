@@ -11,7 +11,8 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from backend.app.core.config import Settings  # noqa: E402
-from backend.app.db.session import create_schema, make_engine, make_session_factory  # noqa: E402
+from backend.app.db.migrate import upgrade_schema  # noqa: E402
+from backend.app.db.session import make_engine, make_session_factory  # noqa: E402
 from backend.app.main import create_app  # noqa: E402
 from backend.app.services import screen  # noqa: E402
 from backend.app.services.ledger import ingest  # noqa: E402
@@ -161,7 +162,7 @@ class LedgerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             engine = make_engine(f"sqlite:///{(root / 's.sqlite').as_posix()}")
-            create_schema(engine)
+            upgrade_schema(engine)
             factory = make_session_factory(engine)
             item = {"source": "seek", "external_id": "1", "title": "Junior Dev", "company": "Acme", "url": "u",
                     "location": "Perth WA", "work_type": "Full time", "listed_at": "", "jd_text": JD_OK}
@@ -189,7 +190,6 @@ def fake_collector_run(root, rows):
     """Write what the SEEK collector would leave behind and return a runner."""
     collector = root / "collector"
     collector.mkdir(parents=True, exist_ok=True)
-    (collector / "collect_seek.py").write_text("# placeholder\n", encoding="utf-8")
     run = collector / "seek_output" / "runs" / "20260919T000000Z-abcd1234"
     (run / "jd").mkdir(parents=True, exist_ok=True)
     for row in rows:
@@ -344,6 +344,17 @@ class SourceTests(unittest.TestCase):
             self.assertEqual(info["exit_code"], 0)
             with self.assertRaises(RuntimeError):
                 seek.collect(Settings(_env_file=None, config_path=Path("c.json"), collector_dir=None))
+
+    def test_the_runtime_directory_needs_no_collector_copy(self):
+        # The project's tools/seek_collector/collect_seek.py runs; the runtime directory only holds state.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runner = fake_collector_run(root, [dict(r) for r in ROWS])
+            self.assertFalse((root / "collector" / "collect_seek.py").exists())
+            items, info = seek.collect(settings_for(root), runner=runner)
+            self.assertEqual([i["external_id"] for i in items], ["101", "102", "103"])   # 104 has no JD
+            self.assertEqual(info["exit_code"], 0)
+            self.assertTrue(seek.COLLECTOR_SCRIPT.is_file())
 
 
 class BareReportTests(unittest.TestCase):

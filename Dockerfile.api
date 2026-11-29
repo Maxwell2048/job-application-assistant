@@ -15,9 +15,10 @@ COPY . .
 # Data directories are mounted at /data (see compose.yaml).
 ENV RAG_JOBS_DIR=/data/jobs RAG_INBOX_DIR=/data/jobs/inbox RAG_OUTPUTS_DIR=/data/outputs \
     RAG_RESUME_PATH=/data/resume/base_resume.docx RAG_CONFIG_PATH=/data/config.local.json \
-    RAG_FRONTEND_DIST=/nonexistent RAG_AUTO_CREATE_SCHEMA=false RAG_HOST=0.0.0.0 RAG_PORT=8000
+    RAG_FRONTEND_DIST=/nonexistent RAG_MIGRATE_ON_STARTUP=false RAG_HOST=0.0.0.0 RAG_PORT=8000
 
 EXPOSE 8000
-# Apply migrations, then serve. The web container proxies /api here. `exec` makes
-# python replace the shell, so `docker stop` reaches it and the app shuts down cleanly.
-CMD ["sh", "-c", "cd backend && alembic upgrade head && cd .. && exec python -m backend.app.main --host 0.0.0.0 --port 8000"]
+# Apply migrations (adopting a ledger made by create_all, see backend/app/db/migrate.py), then serve.
+# The web container proxies /api here. `exec` makes python replace the shell, so `docker stop`
+# reaches it and the app shuts down cleanly.
+CMD ["sh", "-c", "python -m backend.app.db.migrate && exec python -m backend.app.main --host 0.0.0.0 --port 8000"]

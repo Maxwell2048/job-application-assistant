@@ -42,9 +42,9 @@ if exist "frontend\dist\index.html" (
 )
 
 echo [3/4] 数据库迁移...
-pushd backend
-"..\.venv\Scripts\python.exe" -X utf8 -m alembic upgrade head >nul 2>&1 || echo    迁移未执行（首次启动会自动建表）。
-popd
+rem Prints what it did (new database created, old create_all tables adopted, upgraded, already current);
+rem on failure it prints the error and exits 1, and the app is not started.
+".venv\Scripts\python.exe" -X utf8 -m backend.app.db.migrate || goto :fail
 
 echo [4/4] 启动后端（会打开一个标题为"求职 RAG 服务"的窗口，关闭它即停止）
 start "求职 RAG 服务" ".venv\Scripts\python.exe" -X utf8 -m backend.app.main --port 8000

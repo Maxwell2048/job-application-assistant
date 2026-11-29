@@ -18,7 +18,8 @@ from fastapi.staticfiles import StaticFiles
 from .api import autopilot as autopilot_api
 from .api import jobs, runs, system, tasks
 from .core.config import Settings
-from .db.session import create_schema, make_engine, make_session_factory
+from .db.migrate import upgrade_schema
+from .db.session import make_engine, make_session_factory
 from .services.autopilot import Autopilot
 from .services.ledger import relink_jd_files
 from .services.run_index import RunIndex
@@ -37,8 +38,8 @@ from .core.code_version import changed_files  # noqa: E402
 def create_app(settings: Settings | None = None, runner=None, autopilot_kwargs=None) -> FastAPI:
     settings = settings or Settings()
     engine = make_engine(settings.database_url)
-    if settings.auto_create_schema:
-        create_schema(engine)
+    if settings.migrate_on_startup:
+        upgrade_schema(engine)
     session_factory = make_session_factory(engine)
     worker = Worker(settings, session_factory, runner=runner)
     autopilot = Autopilot(settings, session_factory, worker, **(autopilot_kwargs or {}))

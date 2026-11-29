@@ -25,8 +25,9 @@ class Settings(BaseSettings):
 
     # SQLite by default (development, tests, single-machine use); PostgreSQL under Compose.
     database_url: str = f"sqlite:///{(PROJECT_ROOT / 'state' / 'rag.sqlite').as_posix()}"
-    # Create tables on start-up when no Alembic migration has run (SQLite, tests).
-    auto_create_schema: bool = True
+    # Run the Alembic migrations on start-up (backend.app.db.migrate). The Docker
+    # image turns this off because its command migrates before starting the app.
+    migrate_on_startup: bool = True
 
     host: str = "127.0.0.1"
     port: int = 8000
