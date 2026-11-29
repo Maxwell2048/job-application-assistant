@@ -18,7 +18,9 @@ from sqlalchemy.exc import OperationalError
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from backend.app.core.config import Settings  # noqa: E402
 from backend.app.db.models import Job, RagRun, ResumeApplication, Screening  # noqa: E402
-from backend.app.db.session import create_schema, make_engine, make_session_factory  # noqa: E402
+from alembic import command  # noqa: E402
+from backend.app.db.migrate import alembic_config, upgrade_schema  # noqa: E402
+from backend.app.db.session import make_engine, make_session_factory  # noqa: E402
 from backend.app.main import create_app  # noqa: E402
 from backend.app.services import run_index as run_index_module  # noqa: E402
 from backend.app.services.run_index import RunIndex, scan_run_dir  # noqa: E402
@@ -61,7 +63,7 @@ class IndexTests(unittest.TestCase):
         self.root = Path(self._tmp.name)
         self.engine = make_engine(f"sqlite:///{(self.root / 'state.sqlite').as_posix()}")
         self.addCleanup(self.engine.dispose)
-        create_schema(self.engine)
+        upgrade_schema(self.engine)
         self.sessions = make_session_factory(self.engine)
         self.outputs = self.root / "outputs"
         self.run = write_run(self.outputs, "20260912-000000-aaaaaa")
@@ -146,15 +148,14 @@ class IndexTests(unittest.TestCase):
 
 class SchemaTests(unittest.TestCase):
     def test_start_up_adds_indexes_missing_from_an_older_ledger(self):
+        # A ledger at the revision before run_summary_cache: start-up migrates it to head.
         with tempfile.TemporaryDirectory() as tmp:
             engine = make_engine(f"sqlite:///{(Path(tmp) / 'old.sqlite').as_posix()}")
             try:
-                create_schema(engine)
                 with engine.begin() as connection:
-                    connection.exec_driver_sql("DROP INDEX ix_jobs_last_seen")
-                    connection.exec_driver_sql("DROP TABLE run_summary_cache")
-                create_schema(engine)
-                create_schema(engine)                      # idempotent
+                    command.upgrade(alembic_config(connection), "a20261013")
+                upgrade_schema(engine)
+                upgrade_schema(engine)                     # idempotent
                 with engine.connect() as connection:
                     names = {row[0] for row in connection.exec_driver_sql(
                         "SELECT name FROM sqlite_master WHERE name IN ('ix_jobs_last_seen', 'run_summary_cache')")}

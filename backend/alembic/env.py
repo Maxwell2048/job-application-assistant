@@ -8,11 +8,13 @@ from backend.app.core.config import Settings
 from backend.app.db.models import Base
 
 config = context.config
-if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
-
-settings = Settings()
-config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
+# backend.app.db.migrate passes its own connection. It runs inside the app, so
+# it must not let fileConfig replace the app's logging set-up.
+shared_connection = config.attributes.get("connection")
+if shared_connection is None:
+    if config.config_file_name is not None:
+        fileConfig(config.config_file_name)
+    config.set_main_option("sqlalchemy.url", Settings().database_url.replace("%", "%%"))
 target_metadata = Base.metadata
 
 
@@ -24,6 +26,11 @@ def run_migrations_offline():
 
 
 def run_migrations_online():
+    if shared_connection is not None:
+        context.configure(connection=shared_connection, target_metadata=target_metadata, render_as_batch=True)
+        with context.begin_transaction():
+            context.run_migrations()
+        return
     connectable = engine_from_config(config.get_section(config.config_ini_section, {}), prefix="sqlalchemy.",
                                      poolclass=pool.NullPool)
     with connectable.connect() as connection:

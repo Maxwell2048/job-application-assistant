@@ -17,7 +17,8 @@ import sys
 import time
 
 from .core.config import Settings
-from .db.session import create_schema, make_engine, make_session_factory
+from .db.migrate import upgrade_schema
+from .db.session import make_engine, make_session_factory
 from .services.autopilot import RESCREEN_EXISTING, Autopilot
 from .services.ledger import relink_jd_files
 from .services.worker import Worker
@@ -49,8 +50,8 @@ def main(argv=None):
 
     settings = Settings()
     engine = make_engine(settings.database_url)
-    if settings.auto_create_schema:
-        create_schema(engine)
+    if settings.migrate_on_startup:
+        upgrade_schema(engine)
     session_factory = make_session_factory(engine)
     relink_jd_files(session_factory, settings.jobs_dir)
     worker = Worker(settings, session_factory)

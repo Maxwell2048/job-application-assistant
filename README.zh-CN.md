@@ -383,13 +383,13 @@ Pop-Location
 
 `compose.yaml` 提供 PostgreSQL、API 和 nginx 前端。模型推理留在主机上；从示例创建 `config.docker.json` 并指向主机上的端点。发布的端口只绑定本地回环地址。应用没有登录认证，只供本机使用；仓库提供容器配置，但不声称已验证云端部署或生产运维。
 
-默认用 SQLite 作为单机数据库，位于 `state/rag.sqlite`；设置 `RAG_DATABASE_URL` 可改用 PostgreSQL。数据库结构变更通过 Alembic 迁移：
+默认用 SQLite 作为单机数据库，位于 `state/rag.sqlite`；设置 `RAG_DATABASE_URL` 可改用 PostgreSQL。建表和改表只通过 Alembic 迁移，`start.bat`、Docker 启动命令和应用启动时都会执行：
 
 ```powershell
-.\.venv\Scripts\python.exe -m alembic -c backend/alembic.ini upgrade head
+.\.venv\Scripts\python.exe -m backend.app.db.migrate
 ```
 
-升级已有数据库前请先备份。看板和简历列表从 `run_summary_cache` 读取缓存的运行摘要，只有运行目录里的文件变化时才重新生成；这张表只存派生数据，可以随时删除。
+它会打印做了什么，失败时以退出码 1 结束，`start.bat` 随即停止，不会带着出错的表结构启动。旧版本建了表却没记录迁移版本的数据库也能识别：表、列、主键外键和索引与某个版本完全一致时，记录为该版本（不改动任何表），再执行之后的迁移；对不上时拒绝处理，并列出差异。升级已有数据库前请先备份。看板和简历列表从 `run_summary_cache` 读取缓存的运行摘要，只有运行目录里的文件变化时才重新生成；这张表只存派生数据，可以随时删除。
 
 </details>
 

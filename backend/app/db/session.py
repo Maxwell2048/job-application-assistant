@@ -5,8 +5,6 @@ from pathlib import Path
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
-from .models import Base
-
 
 def make_engine(database_url: str):
     if database_url.startswith("sqlite"):
@@ -26,13 +24,3 @@ def make_engine(database_url: str):
 
 def make_session_factory(engine) -> sessionmaker[Session]:
     return sessionmaker(bind=engine, expire_on_commit=False)
-
-
-def create_schema(engine):
-    """Create missing tables, then missing indexes on tables that already existed:
-    create_all() adds an index only together with its table, so a ledger created
-    by an earlier version would never get indexes added to the models later."""
-    Base.metadata.create_all(engine)
-    for table in Base.metadata.sorted_tables:
-        for index in table.indexes:
-            index.create(engine, checkfirst=True)

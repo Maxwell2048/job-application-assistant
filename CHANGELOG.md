@@ -4,6 +4,19 @@ Notable changes to this project. The format follows [Keep a Changelog](https://k
 entries link to the commit or pull request that made the change. The project has no numbered releases yet,
 so changes are grouped by date.
 
+## 2026-11-29
+
+### Changed
+
+- Tables are created and changed only by Alembic migrations (`backend/app/db/migrate.py`, `python -m backend.app.db.migrate`). `start.bat`, the Docker command, the app and the autopilot CLI all run it; `create_all` and the `RAG_AUTO_CREATE_SCHEMA` setting are gone (the switch is now `RAG_MIGRATE_ON_STARTUP`). Ported from an earlier unmerged branch onto the current code.
+  - A ledger made by `create_all` before Alembic ran has tables but no revision, so `alembic upgrade head` used to replay the first migration and fail. The schema of every revision is now built in an in-memory database, and the newest revision the ledger matches exactly (tables, columns, keys, indexes) is recorded without changing any table; later migrations then run. When no revision matches, nothing is recorded and the differences are listed. That branch only recognised the first revision; ledgers that start-up had already given the later tables and indexes would have been refused.
+  - `start.bat` no longer hides a failed migration behind "首次启动会自动建表"; it prints the error and does not start the app.
+  - Rehearsed on a copy of the live ledger: recognised as `a20261126`, row counts of all seven tables unchanged, a second run reports it current.
+
+### Fixed
+
+- The SEEK collector no longer needs an old `collect_seek.py` copy in `RAG_COLLECTOR_DIR`. That directory only holds the collector's state; the project's `tools/seek_collector/collect_seek.py` is what runs.
+
 ## 2026-11-26
 
 ### Changed
