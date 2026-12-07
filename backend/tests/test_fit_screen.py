@@ -111,11 +111,30 @@ class FitGateTests(unittest.TestCase):
         self.assertEqual(result["decision"], "skip")
         self.assertIn("5 年", result["skips"][0])
         # the model calls "ideally 5 years" mandatory; the rule does not agree: a flag, not a skip
-        answer = {**answer, "level_quote": "Ideally 5 years experience", "years_quote": "Ideally 5 years experience"}
+        # (level unclear, so the level-with-years rule below does not apply)
+        answer = {**answer, "level": "unclear", "level_quote": "",
+                  "years_quote": "Ideally 5 years experience"}
         result = self.gate(JD_IDEAL_YEARS, "Network Engineer", answer)
         self.assertEqual(result["decision"], "run")
         self.assertTrue(any("规则未确认" in f for f in result["flags"]))
         self.assertIn("岗位类型：系统与网络", result["flags"])
+
+    def test_model_level_with_stated_years_skips(self):
+        # mid or senior by the model, and the JD names 3+ years, even as a preference
+        answer = fit_answer(level="mid", level_quote="Ideally 5 years experience", min_years=5,
+                            years_mandatory=False, years_quote="Ideally 5 years experience",
+                            role_family="infrastructure")
+        result = self.gate(JD_IDEAL_YEARS, "Network Engineer", answer)
+        self.assertEqual(result["decision"], "skip")
+        self.assertIn("中级岗位，要求约 5 年经验", result["skips"][0])
+        # fewer years, or the threshold turned off: still only a flag
+        two = {**answer, "min_years": 2}
+        self.assertEqual(self.gate(JD_IDEAL_YEARS, "Network Engineer", two)["decision"], "run")
+        off = self.gate(JD_IDEAL_YEARS, "Network Engineer", answer, fit_skip_level_min_years=0)
+        self.assertEqual(off["decision"], "run")
+        # junior wording in the title keeps it for the user to judge
+        junior = self.gate(JD_IDEAL_YEARS, "Junior Network Engineer", answer)
+        self.assertEqual(junior["decision"], "run")
 
     def test_senior_level_skip_needs_the_jd_to_say_so(self):
         jd = "Full Stack Developer\n\nAs a senior software engineer, you will be responsible for the following:\n"
@@ -292,8 +311,9 @@ class FitTickTests(unittest.TestCase):
                 self.assertEqual((llm.calls, llm.fit_calls), (3, 3))
                 self.assertEqual([b["title"] for b in report["screened_out"]], ["Finance Business Partner"])
                 self.assertIn("非技术岗位", report["screened_out"][0]["reason"])
-                self.assertEqual(sorted(b["title"] for b in report["queued"]),
-                                 ["Junior Software Developer", "Service Desk Analyst"])
+                # IT support is off target: eligible, but it waits in its folded group
+                self.assertEqual([b["title"] for b in report["queued"]], ["Junior Software Developer"])
+                self.assertEqual([b["title"] for b in report["ready"]], ["Service Desk Analyst"])
                 for task in list(app.state.worker.tasks.values()):
                     wait_for(client, task.id)
                 jobs = {j["external_id"]: j for j in client.get("/api/jobs").json()}

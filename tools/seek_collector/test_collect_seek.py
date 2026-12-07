@@ -364,6 +364,32 @@ class ExpandedSearchTests(unittest.TestCase):
         self.assertFalse(junior_evidence('Software Engineer (Internal Tools)', ''))
         self.assertFalse(excluded_title('Senior Engineer Intern', r'engineer'))
 
+    def test_level_words_anywhere_but_separators_inside_one_role(self):
+        from collect_seek import EXCLUDED_TITLE
+        from search_rules import excluded_title
+        for title in ['Senior Developer (C# / .NET)', 'Senior Software Engineer | 2 roles', 'Cyber Security Architect',
+                      'Lead .NET Software Engineer / Technical Lead', 'Staff AI Deployment Engineer, Australia']:
+            self.assertTrue(excluded_title(title, EXCLUDED_TITLE), title)
+        for title in ['Senior Data Analyst | Data Analyst', 'Junior Account Manager', 'IT Support Staff',
+                      'Level 2/3 Support Engineer | Perth MSP, Balcatta']:
+            self.assertFalse(excluded_title(title, EXCLUDED_TITLE), title)
+
+    def test_out_of_area_cards_need_a_remote_sign(self):
+        from collect_seek import out_of_area
+        def card(location, arrangement=None, title='Data Analyst', teaser=''):
+            c = dict(title=title, teaser=teaser, locations=[{'label': location}])
+            if arrangement is not None:
+                c['workArrangements'] = {'data': [{'id': '1', 'label': {'text': arrangement}}]}
+            return c
+        self.assertIn('外州地点', out_of_area(card('Sydney NSW', 'On-site')))
+        self.assertIn('Hybrid', out_of_area(card('Melbourne VIC', 'Hybrid')))
+        self.assertEqual(out_of_area(card('Sydney NSW', 'Remote')), '')
+        self.assertEqual(out_of_area(card('Sydney NSW', 'Hybrid', teaser='This is a fully remote role.')), '')
+        self.assertEqual(out_of_area(card('Sydney NSW')), '')                 # no arrangement data: read the JD
+        self.assertEqual(out_of_area(card('All Australia', 'On-site')), '')
+        self.assertEqual(out_of_area(card('Osborne Park, Perth WA', 'On-site')), '')
+        self.assertEqual(out_of_area(card('Karratha, Pilbara WA', 'On-site')), '')
+
     def test_expanded_queries_and_remote_validation(self):
         from collect_seek import search_plan
         plan = search_plan('focused', ['graduate', 'data analyst'])

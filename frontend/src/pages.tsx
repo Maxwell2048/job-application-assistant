@@ -6,7 +6,8 @@ import {
   VERDICT_LABEL,
 } from './components'
 import { useLoader } from './hooks'
-import { COLLAPSED_LEVELS, fitLevel, isArchivedJob, isCollapsedLevel } from './jobVisibility'
+import { collapsedGroup, isArchivedJob, isOnTarget } from './jobVisibility'
+import type { CollapsedGroup } from './jobVisibility'
 
 const MODE_LABEL: Record<SearchMode, string> = { focused: '定向搜索', broad: '扩展搜索' }
 const MODE_HINT: Record<SearchMode, string> = {
@@ -61,19 +62,26 @@ const COLUMNS: { key: string; statuses: string[] }[] = [
 
 const LEVEL_ORDER: Record<string, number> = { graduate: 0, junior: 0, unclear: 1, mid: 2, senior: 3 }
 
-/** Order of the "ready" column: level first, then fewer hints (the backend queues by a finer fit rank). */
+/** Order of the "ready" column: target kind of work first, then level, then fewer hints
+ * (the backend queues by a finer fit rank). */
 function readyRank(job: Job): number {
   const fit = job.screening?.rule_result.fit
   if (!fit?.role_family) return 50
-  return (LEVEL_ORDER[fit.level] ?? 1) * 10 + Math.min(fit.flags.length, 9)
+  return (isOnTarget(job) ? 0 : 100) + (LEVEL_ORDER[fit.level] ?? 1) * 10 + Math.min(fit.flags.length, 9)
 }
+
+const FOLDS: { group: Exclude<CollapsedGroup, ''>; label: string }[] = [
+  { group: 'other', label: '其他方向（IT 支持、系统与网络、网络安全、业务分析）' },
+  { group: 'mid', label: '中级岗位' },
+  { group: 'senior', label: '高级岗位' },
+]
 
 export function Board({ jobs, archivedJobs, onOpen, version, onToast, onChanged }: {
   jobs: Job[]; archivedJobs: Job[]; onOpen: (id: number) => void; version: number; onToast: (t: string) => void; onChanged: () => void
 }) {
   const [query, setQuery] = useState('')
   const [showNoJd, setShowNoJd] = useState(false)
-  const generateAll = (level: 'default' | 'mid' | 'senior' = 'default') =>
+  const generateAll = (level: 'default' | Exclude<CollapsedGroup, ''> = 'default') =>
     api.generateReady(level).then((r) => { onToast(`已把 ${r.queued} 个岗位排进生成队列`); onChanged() })
       .catch((exc: Error) => onToast(exc.message))
   const filtered = useMemo(() => {
@@ -83,14 +91,14 @@ export function Board({ jobs, archivedJobs, onOpen, version, onToast, onChanged 
   return (
     <>
       <h1>岗位看板</h1>
-      <p className="sub">初级岗位在前：每个岗位从被发现到生成材料的位置。“可投 / 待生成”是筛选通过、还没生成材料的初级和未定级岗位；“已生成”按生成日期分组，同一天内按入职条件的证据覆盖排序。中级和高级岗位折叠在页面下方。点卡片看详情、原句和文件。</p>
+      <p className="sub">对口的初级岗位在前：每个岗位从被发现到生成材料的位置。“可投 / 待生成”是筛选通过、还没生成材料的软件开发和数据/AI 方向初级与未定级岗位；“已生成”按生成日期分组，同一天内按入职条件的证据覆盖排序。其他方向、中级和高级岗位折叠在页面下方。点卡片看详情、原句和文件。</p>
       <div className="row" style={{ marginTop: 0, marginBottom: 14 }}>
         <input type="text" placeholder="搜索公司、岗位、地点" value={query} onChange={(e) => setQuery(e.target.value)} style={{ maxWidth: 360 }} />
         <span className="msg">{filtered.length} / {jobs.length} 个岗位 · 更新 {version}</span>
       </div>
       <div className="board">
         {COLUMNS.map((col) => {
-          const items = filtered.filter((j) => col.statuses.includes(j.status) && (!col.statuses.includes('ready') || !isCollapsedLevel(j)))
+          const items = filtered.filter((j) => col.statuses.includes(j.status) && (!col.statuses.includes('ready') || !collapsedGroup(j)))
           if (col.statuses.includes('ready')) items.sort((a, b) => readyRank(a) - readyRank(b) || a.id - b.id)
           const noJd = col.statuses.includes('new') ? filtered.filter((j) => j.status === 'no_jd') : []
           if (col.statuses.includes('done')) {
@@ -106,7 +114,7 @@ export function Board({ jobs, archivedJobs, onOpen, version, onToast, onChanged 
             <div key={col.key} className="column">
               <h3>{col.key}<span>{items.length}</span></h3>
               {col.statuses.includes('ready') && items.length > 0 && (
-                <button className="btn mini" style={{ marginBottom: 10 }} onClick={() => generateAll()}>▶ 生成初级和未定级岗位（{items.length}）</button>
+                <button className="btn mini" style={{ marginBottom: 10 }} onClick={() => generateAll()}>▶ 生成对口的初级和未定级岗位（{items.length}）</button>
               )}
               {col.statuses.includes('done') ? <>
                 <a className="date-view-link" href="#/resumes">按日期管理投递 →</a>
@@ -128,15 +136,15 @@ export function Board({ jobs, archivedJobs, onOpen, version, onToast, onChanged 
           )
         })}
       </div>
-      <h2 className="level-fold-title">中级和高级岗位<span>默认折叠，点标题展开</span></h2>
+      <h2 className="level-fold-title">其他方向、中级和高级岗位<span>默认折叠，点标题展开</span></h2>
       <div className="level-folds">
-        {COLLAPSED_LEVELS.map((level) => {
-          const items = filtered.filter(j => j.status === 'ready' && fitLevel(j) === level)
-          const archived = archivedJobs.filter(j => j.status === 'screened_out' && !j.note?.includes('手动跳过') && fitLevel(j) === level && (!query.trim() || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(query.trim().toLowerCase())))
-          const label = level === 'mid' ? '中级' : '高级'
-          return <details className="card level-fold" key={level}>
-            <summary>{label}岗位<span>{items.length} 个可投{archived.length > 0 ? ` · ${archived.length} 个已筛掉` : ''}</span></summary>
-            <button className="btn mini" disabled={!items.length} onClick={() => generateAll(level)}>生成全部{label}岗位</button>
+        {FOLDS.map(({ group, label }) => {
+          const items = filtered.filter(j => j.status === 'ready' && collapsedGroup(j) === group)
+          const archived = archivedJobs.filter(j => j.status === 'screened_out' && !j.note?.includes('手动跳过') && collapsedGroup(j) === group && (!query.trim() || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(query.trim().toLowerCase())))
+          items.sort((a, b) => readyRank(a) - readyRank(b) || a.id - b.id)
+          return <details className="card level-fold" key={group}>
+            <summary>{label}<span>{items.length} 个可投{archived.length > 0 ? ` · ${archived.length} 个已筛掉` : ''}</span></summary>
+            <button className="btn mini" disabled={!items.length} onClick={() => generateAll(group)}>生成这一组全部岗位</button>
             {items.map(j => <JobCard key={j.id} job={j} onOpen={onOpen} />)}
             {archived.length > 0 && <details><summary>已筛掉，需逐个查看原因（{archived.length}）</summary>
               <p className="msg">可能还有其他筛选原因；打开详情可自行选择是否生成。</p>

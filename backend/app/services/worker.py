@@ -199,16 +199,18 @@ class Worker:
         return len(again)
 
     def generate_ready(self, level="default"):
-        """Queue every job the screening left "ready", best fit first. -> the number queued."""
+        """Queue the "ready" jobs of one board group (default, mid, senior or other), best fit
+        first. -> the number queued."""
         picked = []
         with self.session_factory() as session:
             for job in session.scalars(select(Job).where(Job.status == "ready").order_by(Job.first_seen)).all():
                 latest = session.scalar(select(Screening).where(Screening.job_id == job.id)
                                         .order_by(Screening.created_at.desc(), Screening.id.desc()))
                 fit = (latest.rule_result or {}).get("fit") or {} if latest else {}
-                job_level = fit.get("level", "unclear")
-                excluded = job_level in ("mid", "senior") if level == "default" else job_level != level
-                if excluded:
+                # default: the main board (target families, junior or unclear level); mid, senior
+                # and other: the folded groups of the page
+                group = screen.collapsed_group(fit, self.settings)
+                if group != ("" if level == "default" else level):
                     continue
                 if job.jd_path and Path(job.jd_path).is_file():
                     job.status = "queued"

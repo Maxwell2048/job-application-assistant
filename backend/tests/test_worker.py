@@ -204,14 +204,27 @@ class RecoveryTests(WorkerCase):
         self.assertEqual([name for name, _ in self.ran], ["pasted", "was-queued", "was-running"])
         self.assertTrue(until(lambda: self.status_of(pasted) == "done"))
 
-    def test_fit_rank_orders_levels_then_kind_of_work(self):
+    def test_fit_rank_orders_kind_of_work_then_levels(self):
         rank = lambda **fit: screen.fit_rank({"role_family": "software_dev", "flags": [], **fit}, self.settings)  # noqa
         self.assertLess(rank(level="junior"), rank(level="unclear"))
+        self.assertLess(rank(level="unclear", role_family="data_ai"), rank(level="junior", role_family="it_support"))
+        self.assertLess(rank(level="senior", flags=["x"] * 10, required_stack=["C#"], missing_stack=["C#"]),
+                        rank(level="junior", role_family="infrastructure"))
         self.assertLess(rank(level="unclear"), rank(level="mid"))
         self.assertLess(rank(level="junior"), rank(level="junior", role_family="it_support"))
         self.assertLess(rank(level="junior", required_stack=["Python"], missing_stack=[]),
                         rank(level="junior", required_stack=["C#"], missing_stack=["C#"]))
         self.assertEqual(screen.fit_rank(None, self.settings), 15.0)
+
+    def test_collapsed_group(self):
+        group = lambda **fit: screen.collapsed_group(fit, self.settings)  # noqa
+        self.assertEqual(group(level="junior", role_family="software_dev"), "")
+        self.assertEqual(group(level="unclear", role_family="data_ai"), "")
+        self.assertEqual(group(level="junior", role_family="it_support"), "other")
+        self.assertEqual(group(level="unclear", role_family="security"), "other")
+        self.assertEqual(group(level="mid", role_family="it_support"), "mid")
+        self.assertEqual(group(level="senior", role_family="software_dev"), "senior")
+        self.assertEqual(screen.collapsed_group(None, self.settings), "")
 
 
 class ModeTests(WorkerCase):

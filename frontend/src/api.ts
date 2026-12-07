@@ -271,7 +271,7 @@ export const api = {
     request<{ mode: SearchMode }>('/api/autopilot/mode', { method: 'POST', body: JSON.stringify({ mode }) }),
   setAutoGenerate: (enabled: boolean) =>
     request<{ auto_generate: boolean }>('/api/autopilot/generate', { method: 'POST', body: JSON.stringify({ enabled }) }),
-  generateReady: (level: 'default' | 'mid' | 'senior' = 'default') => request<{ queued: number }>(`/api/jobs/generate-ready?level=${level}`, { method: 'POST' }),
+  generateReady: (level: 'default' | 'mid' | 'senior' | 'other' = 'default') => request<{ queued: number }>(`/api/jobs/generate-ready?level=${level}`, { method: 'POST' }),
   tick: (body: { max_pages?: number; max_details?: number; sources?: string[]; mode?: SearchMode; generate?: boolean }) =>
     request<{ started: boolean }>('/api/autopilot/tick', { method: 'POST', body: JSON.stringify(body) }),
   reports: () => request<TickReport[]>('/api/autopilot/reports'),
