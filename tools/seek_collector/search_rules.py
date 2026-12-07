@@ -4,20 +4,34 @@ import re
 LEVEL = re.compile(r"\b(?:senior|sr\.?|lead|principal|head|director|architect|mid[- ]?level|intermediate)\b", re.I)
 JUNIOR = re.compile(r"\b(?:junior|graduate|trainee|entry[- ]level|assistant|associate|interns?|internships?)\b", re.I)
 
+# A part of a title names a role only if it has a role noun: "C# / .NET", "2 roles" or
+# "Balcatta, Perth" after a separator are details of one role, not a second, unlevelled role.
+ROLE_NOUN = re.compile(r"\b(?:engineers?|developers?|programmers?|analysts?|administrators?|consultants?|specialists?"
+                       r"|architects?|managers?|officers?|technicians?|scientists?|designers?|leads?|leaders?|testers?"
+                       r"|coordinators?|director|head|owners?|modellers?|advisors?|partners?|support)\b", re.I)
+
 def title_parts(title):
     return [p.strip() for p in re.split(r"\s*[|/]\s*", title or "") if p.strip()]
 
-def ambiguous_level(title):
+def role_parts(title):
+    """The separator-split parts that each name a role; the whole title when none does."""
     parts = title_parts(title)
-    return bool(JUNIOR.search(title or "") or (len(parts) > 1 and any(not LEVEL.search(p) for p in parts)))
+    roles = [p for p in parts if ROLE_NOUN.search(p)]
+    return roles or ([title.strip()] if (title or "").strip() else [])
+
+def ambiguous_level(title):
+    """Junior wording, or a mixed-level ad ("Senior Data Analyst | Data Analyst")."""
+    roles = role_parts(title)
+    return bool(JUNIOR.search(title or "") or (len(roles) > 1 and any(not LEVEL.search(p) for p in roles)))
 
 def excluded_title(title, pattern):
-    # Only clearly advanced titles are dropped before JD retrieval.
+    """Every role the title names carries a senior or management word, anywhere in it
+    ("Cyber Security Architect", "Senior Developer (C# / .NET)"). Junior wording and
+    mixed-level ads are kept for the JD to decide."""
     if not pattern or ambiguous_level(title):
         return False
-    parts = title_parts(title)
-    return bool(parts and all(re.match(r"(?:senior|sr\.?|lead|principal|head|director|mid[- ]?level|intermediate)\b", p, re.I)
-                              and re.search(pattern, p, re.I) for p in parts))
+    roles = role_parts(title)
+    return bool(roles and all(re.search(pattern, p, re.I) for p in roles))
 
 def fifo_required(text):
     for clause in re.split(r"[;\n]|(?<=[.!?])\s+", text or ""):

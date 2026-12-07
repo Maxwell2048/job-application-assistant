@@ -17,3 +17,21 @@ export function fitLevel(job: Job): string | undefined {
 export function isCollapsedLevel(job: Job): boolean {
   return (COLLAPSED_LEVELS as readonly string[]).includes(fitLevel(job) ?? '')
 }
+
+/** Kinds of work the candidate aims for; the backend's role_family_actions set these to "run". */
+export const TARGET_FAMILIES = ['software_dev', 'data_ai'] as const
+
+/** Software and data/AI jobs, and jobs the fit screen has not classified, are on target. */
+export function isOnTarget(job: Job): boolean {
+  const family = job.screening?.rule_result.fit?.role_family
+  return !family || (TARGET_FAMILIES as readonly string[]).includes(family)
+}
+
+/** The folded group a job belongs to: 'mid' or 'senior' by level, 'other' for a junior or
+ * unclear job outside the target families, or '' for the main board. Mirrors screen.collapsed_group. */
+export type CollapsedGroup = '' | 'mid' | 'senior' | 'other'
+export function collapsedGroup(job: Job): CollapsedGroup {
+  const level = fitLevel(job)
+  if (level === 'mid' || level === 'senior') return level
+  return isOnTarget(job) ? '' : 'other'
+}

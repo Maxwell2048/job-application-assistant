@@ -13,6 +13,17 @@ class SearchCoverageTests(unittest.TestCase):
             self.assertFalse(self.screen(title=title)["exclude"], title)
         self.assertTrue(self.screen(title="Senior Software Engineer")["exclude"])
 
+    def test_senior_and_management_words_anywhere_in_the_title(self):
+        for title in ["Senior Developer (C# / .NET)", "Senior Software Engineer | 2 roles",
+                      "Lead .NET Software Engineer / Technical Lead", "Cyber Security Architect",
+                      "Manager, Business Intelligence", "Development Team Lead", "Team Leader - Service Desk",
+                      "Staff AI Deployment Engineer, Australia", "Seek Job Ad - Senior Software Engineer (PHP, AWS & iOS)",
+                      "Senior Support Engineer, Level 2/3 MSP | Balcatta, Perth"]:
+            self.assertTrue(self.screen(title=title)["exclude"], title)
+        for title in ["Level 2/3 Support Engineer | Perth MSP, Balcatta", "IT Support Staff", "Java Software Developer",
+                      "Associate Data Analyst / Data Analyst", "Graduate Program - Technology Leadership"]:
+            self.assertFalse(self.screen(title=title)["exclude"], title)
+
     def test_fifo_negation_and_client_mentions(self):
         for text in ["No FIFO required.", "FIFO is not required.", "Support our FIFO clients."]:
             self.assertFalse(self.screen(jd=text)["exclude"], text)

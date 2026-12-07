@@ -66,8 +66,10 @@ class Settings(BaseSettings):
     auto_generate: bool = True
 
     # -- screening criteria (the user's hard exclusions) ------------------------
-    exclude_title_pattern: str = (r"\b(senior|sr\.?|lead|principal|manager|head|director|architect"
-                                  r"|mid[- ]?level|intermediate)\b")
+    # matched anywhere in each role the title names; junior wording and mixed-level ads are kept
+    exclude_title_pattern: str = (r"\b(senior|sr\.?|lead|leader|principal|manager|head|director|architect"
+                                  r"|mid[- ]?level|intermediate"
+                                  r"|staff(?=\s+(?:[\w/&-]+\s+){0,3}?(?:engineers?|developers?|scientists?)\b))\b")
     location_keyword: str = "perth"            # a listing outside this place is out unless remote is allowed
     allow_remote: bool = True
     require_full_time: bool = True
@@ -80,6 +82,8 @@ class Settings(BaseSettings):
     coverage_gate_max_gap_share: float = 0.7
     max_required_years: int = 0                # any *mandatory* years of experience is a skip, if rule and model agree
     fit_skip_levels: list[str] = Field(default_factory=lambda: ["mid", "senior"])  # skipped when the JD says so too
+    # ... or when the model says so and the JD quotes at least this many years (0 turns it off)
+    fit_skip_level_min_years: int = 3
     # run: no remark; flag: run with a remark; skip: out, if the title has no technical word either
     role_family_actions: dict[str, str] = Field(default_factory=lambda: {
         "software_dev": "run", "data_ai": "run", "it_support": "flag", "infrastructure": "flag",

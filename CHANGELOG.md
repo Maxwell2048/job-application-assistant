@@ -4,6 +4,17 @@ Notable changes to this project. The format follows [Keep a Changelog](https://k
 entries link to the commit or pull request that made the change. The project has no numbered releases yet,
 so changes are grouped by date.
 
+## 2026-12-07
+
+### Changed
+
+- Job search focuses on roles that suit the candidate. In the 30 days before this change, 188 jobs passed screening, but only 58 were software or data/AI roles, and 40 were senior roles by the model's reading. Replaying the new rules on those jobs leaves 35 on the main board, folds 86 into a new "other" group and 23 into the mid and senior groups, and screens out 44.
+  - Title rule: a senior or management word anywhere in each role the title names excludes the job (`Cyber Security Architect`, `Development Team Lead`), and `leader` and `staff … engineer` are added. A title part counts as a separate role only if it has a role noun, so `Senior Developer (C# / .NET)` and `Senior Software Engineer | 2 roles` are no longer read as mixed-level ads. Junior wording and genuine mixed-level ads are still kept.
+  - Fit gate: a job the model rates mid or senior is skipped when the JD states at least `fit_skip_level_min_years` (3) years, even without the rule's senior sentence; 0 turns this off.
+  - Board groups: junior and unclear jobs outside the "run" role families (IT support, systems and networks, security, business analysis) fold into an "other" group below the board and are not auto-queued; `generate-ready?level=other` queues them. The queue ranks kind of work before level.
+  - Collector: a card outside Perth and WA that SEEK marks On-site or Hybrid, with no remote wording in its title or teaser, is filtered before its detail request. In cached search pages this drops 1,080 of 1,234 nationwide cards; Perth lanes are unaffected. In those 30 days, 334 of 638 detail requests went to out-of-state jobs that screening then rejected.
+  - Existing screenings are not rerun: the title and fit rules apply to newly screened jobs, while the board grouping applies at once.
+
 ## 2026-11-29
 
 ### Changed

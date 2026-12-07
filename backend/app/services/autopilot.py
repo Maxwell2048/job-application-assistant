@@ -355,7 +355,8 @@ class Autopilot:
                     job.note = (job.note + "\n" if job.note else "") + "\n".join(flags)
                 brief = self._brief(job, verdict["reason"], verdict["quote"])
                 priority = PRIORITY_SCREENED + screening.fit_rank(fit, self.settings)
-                if not generate or (fit or {}).get("level") in ("mid", "senior"):
+                # mid, senior and off-target jobs wait in their folded groups for the user's choice
+                if not generate or screening.collapsed_group(fit, self.settings):
                     job.status = "ready"
                     report["ready"].append({**brief, "rank": priority, "decision": verdict["decision"]})
                     session.commit()

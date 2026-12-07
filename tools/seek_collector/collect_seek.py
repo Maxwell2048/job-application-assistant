@@ -44,7 +44,7 @@ try:
 except ImportError:
     _curl_requests = None
 
-from search_rules import excluded_title, ambiguous_level, clearly_non_it_title, it_evidence
+from search_rules import excluded_title, ambiguous_level, clearly_non_it_title, it_evidence, perth_location
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_IMPERSONATE = 'chrome131'   # browser TLS fingerprint to present; override with --impersonate
@@ -97,7 +97,9 @@ def search_plan(mode, keywords, remote=True):
 QUOTED = {'graduate', 'entry level', 'intern'}   # a quoted "intern" does not match "internal"
 WORKTYPES = '242,244'   # Full time, Contract/Temp
 EXCLUDED_SUBCLASSES = 'Management,Architects,Team Leaders,CTO/CIO'
-EXCLUDED_TITLE = r'\b(senior|sr\.?|lead|principal|manager|head|director|architect|mid[- ]?level|intermediate)\b'
+# Matched anywhere in each role the title names; keep in step with Settings.exclude_title_pattern.
+EXCLUDED_TITLE = (r'\b(senior|sr\.?|lead|leader|principal|manager|head|director|architect|mid[- ]?level|intermediate'
+                  r'|staff(?=\s+(?:[\w/&-]+\s+){0,3}?(?:engineers?|developers?|scientists?)\b))\b')
 
 
 def safe_csv(value):
@@ -383,6 +385,35 @@ def card_exclusion(card, excluded_subclasses, title_pattern):
     if excluded_title(card.get('title', ''), title_pattern):
         return '标题含资深或管理级别'
     return ''
+
+
+REMOTE_TEXT = re.compile(r'\b(?:fully remote|100\s*% remote|remote[- ]first|work(?:ing)? from (?:home|anywhere)|remote (?:role|position))\b', re.I)
+
+
+def work_arrangements(card):
+    """The card's work-arrangement labels (On-site, Hybrid, Remote); [] when SEEK gives none."""
+    data = (card.get('workArrangements') or {}).get('data') if isinstance(card.get('workArrangements'), dict) else None
+    return [((d.get('label') or {}).get('text') or '') for d in (data or []) if isinstance(d, dict)]
+
+
+def out_of_area(card):
+    """Why a card outside Perth and WA is not worth a detail request, or ''.
+
+    Screening only keeps such a job when its JD offers remote work from Perth, so a card
+    SEEK marks On-site or Hybrid, with no remote wording in its title or teaser, is left
+    out here instead of spending a detail request on it. A Remote label, an Australia-wide
+    location, remote wording, or no arrangement data at all still earns the JD."""
+    location = '; '.join(x.get('label', '') for x in card.get('locations', []) if isinstance(x, dict))
+    if not location or perth_location(location) or re.search(r'\bWA\b|Western Australia', location):
+        return ''
+    if location.strip().casefold() in ('all australia', 'australia', 'australia-wide'):
+        return ''
+    arrangements = work_arrangements(card)
+    if not arrangements or any(re.search(r'\bremote\b', a, re.I) for a in arrangements):
+        return ''
+    if REMOTE_TEXT.search(card.get('title', '') + ' ' + card.get('teaser', '')):
+        return ''
+    return f'外州地点 {location}，卡片标注{"/".join(arrangements)}，未注明远程'
 
 
 def detail_info(html, expected_id):
@@ -764,7 +795,7 @@ def run(args):
                         continue
                     if ident in filtered:
                         continue
-                    reason = card_exclusion(card, excluded_subclasses, args.exclude_title)
+                    reason = card_exclusion(card, excluded_subclasses, args.exclude_title) or out_of_area(card)
                     if not reason and scope in ('perth_all', 'remote') and not it_evidence(card.get('title', ''), card.get('teaser', ''), '; '.join(subclasses(card))):
                         reason = '跨分类结果缺少明确 IT 职责证据'
                     if reason:

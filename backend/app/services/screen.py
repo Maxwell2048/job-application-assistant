@@ -475,6 +475,13 @@ def fit_decision(fit, title, rules, settings):
             flags.append(f"级别有分歧：模型判为{LEVEL_LABELS[level]}，但 JD 有初级或毕业生字样")
         elif rules["senior"] and level in settings.fit_skip_levels:
             skips.append(f"{LEVEL_LABELS[level]}岗位：{rules['senior'][:120]}")
+        elif level in settings.fit_skip_levels and settings.fit_skip_level_min_years and (
+                (fit["years_quoted"] and fit["min_years"] >= settings.fit_skip_level_min_years)
+                or rules["years"] >= settings.fit_skip_level_min_years):
+            # The model's level backed by a stated number of years, mandatory or not
+            years = max(fit["min_years"] if fit["years_quoted"] else 0, rules["years"])
+            skips.append(f"{LEVEL_LABELS[level]}岗位，要求约 {years} 年经验："
+                         + (fit["years_quote"] or rules.get("years_clause", ""))[:120])
         else:
             flags.append(f"模型判为{LEVEL_LABELS[level]}岗位")
     max_years = settings.max_required_years
@@ -564,21 +571,38 @@ def fit_gate(jd_text, title, llm, settings, known=(), timeout_seconds=None):
 
 
 _LEVEL_RANK = {"graduate": 0, "junior": 0, "unclear": 1, "mid": 2, "senior": 3}
-_FAMILY_RANK = {"run": 0, "flag": 1}
+
+
+def on_target(fit, settings):
+    """The job's kind of work is one the candidate aims for (role family set to "run",
+    by default software and data/AI). A job without a fit result counts as on target,
+    so nothing unscreened is hidden."""
+    if not fit or not fit.get("role_family"):
+        return True
+    return settings.role_family_actions.get(fit["role_family"], "flag") == "run"
+
+
+def collapsed_group(fit, settings):
+    """Where the page folds an eligible job away: "mid" or "senior" by level, "other" for
+    a junior or unclear job outside the target families, or "" for the main board."""
+    level = (fit or {}).get("level")
+    if level in ("mid", "senior"):
+        return level
+    return "" if on_target(fit, settings) else "other"
 
 
 def fit_rank(fit, settings):
-    """Queue order for an eligible job: lower goes first. Level weighs most,
-    then kind of work, then the share of the required stack the candidate
-    lacks, then the number of hints. A job without a fit result ranks after
-    every job with one of a junior level."""
+    """Queue order for an eligible job: lower goes first. Kind of work weighs most
+    (target families before IT support, infrastructure and the rest), then level,
+    then the share of the required stack the candidate lacks, then the number of
+    hints. A job without a fit result ranks after on-target junior jobs."""
     if not fit or not fit.get("role_family"):
         return 15.0
     level = _LEVEL_RANK.get(fit.get("level"), 1)
-    family = _FAMILY_RANK.get(settings.role_family_actions.get(fit["role_family"], "flag"), 1)
+    family = 0 if on_target(fit, settings) else 1
     stack = fit.get("required_stack") or []
     missing = len(fit.get("missing_stack") or []) / len(stack) if stack else 0.0
-    return round(level * 10 + family * 3 + missing * 3 + min(len(fit.get("flags") or []), 10) * 0.2, 2)
+    return round(family * 25 + level * 5 + missing * 3 + min(len(fit.get("flags") or []), 10) * 0.2, 2)
 
 
 def fit_label(fit):

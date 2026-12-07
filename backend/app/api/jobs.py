@@ -93,7 +93,7 @@ def generate_ready(level: str = "default", worker=Depends(get_worker)):
     online, model = worker.model_online()
     if not online:
         raise HTTPException(503, f"本机模型服务不在线：{model}")
-    if level not in ("default", "mid", "senior"):
+    if level not in ("default", "mid", "senior", "other"):
         raise HTTPException(400, "无效的岗位级别")
     queued = worker.generate_ready(level)
     worker.events.publish("jobs", {"queued": queued})
