@@ -8,7 +8,7 @@ import re
 
 from local_llm import LLMError
 
-JUDGMENT_PROMPT_VERSION = "3"
+JUDGMENT_PROMPT_VERSION = "4"
 VERDICTS = ["direct", "related", "insufficient"]
 VERDICT_RANK = {"insufficient": 0, "related": 1, "direct": 2}
 
@@ -23,6 +23,7 @@ direct 必须覆盖要求及其重要限定条件；部分支持用 related；�
 每条引用只使用给定 candidate_id，并逐字摘录对应 text 的连续原文。
 不要生成文件路径、URL、行号、录用概率，或补充候选中不存在的事实。
 返回符合 schema 的 JSON，理由简短，并指出未覆盖条件。
+字符串内引用词语或原文时使用中文引号「」，不要使用英文双引号。
 
 操作规则：
 1. direct：有明确个人行动证据，且覆盖要求及其重要限定条件（年限、环境、熟练度等）。

@@ -71,9 +71,9 @@ class LangChainOpenAIAdapter(OpenAIHttpAdapter):
                                 max_retries=0, extra_body=extra)
 
     def _response_format(self, schema):
-        if self.response_format == "json_schema":
+        if self._wire_format() == "json_schema":
             return {"type": "json_schema", "json_schema": {"name": "result", "strict": False, "schema": schema or {}}}
-        if self.response_format == "json_object":
+        if self._wire_format() == "json_object":
             return {"type": "json_object"}
         return None
 

@@ -436,3 +436,56 @@ class HttpCompatibilityRegressionTests(unittest.TestCase):
     def quiet_generate(self):
         with contextlib.redirect_stderr(io.StringIO()):
             return make_adapter().generate_json("t", "sys", {}, SCHEMA)
+
+
+class SchemaFallbackTests(unittest.TestCase):
+    """json_object retries send the schema after a structural failure (a deterministic
+    model otherwise repeats the same object), and drop back if the server refuses it."""
+
+    def _send(self, replies, sent):
+        def send(request, timeout):
+            sent.append(json.loads(request.data).get("response_format", {}))
+            reply = replies.pop(0)
+            if isinstance(reply, Exception):
+                raise reply
+            return io.BytesIO(json.dumps({"choices": [{"message": {"content": reply}}]}).encode())
+        return send
+
+    def test_retry_after_missing_fields_sends_the_schema(self):
+        from unittest.mock import patch
+        import local_llm
+        sent = []
+        adapter = make_adapter()
+        replies = ['{"a":1}', '{"a":1,"b":"x"}', '{"a":2,"b":"y"}']
+        with patch.object(local_llm.urllib.request, "urlopen", side_effect=self._send(replies, sent)), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(adapter.generate_json("t", "Return JSON", {}, SCHEMA), {"a": 1, "b": "x"})
+            self.assertEqual(adapter.generate_json("t", "Return JSON", {}, SCHEMA), {"a": 2, "b": "y"})
+        self.assertEqual(sent[0], {"type": "json_object"})
+        self.assertEqual(sent[1]["type"], "json_schema")
+        self.assertEqual(sent[1]["json_schema"]["schema"], SCHEMA)
+        self.assertEqual(sent[2], {"type": "json_object"}, "the next request starts on json_object again")
+
+    def test_server_refusing_the_schema_goes_back_to_json_object(self):
+        from unittest.mock import patch
+        import urllib.error
+        import local_llm
+        sent = []
+        refusal = urllib.error.HTTPError("http://localhost/v1/chat/completions", 400, "Bad Request", {},
+                                         io.BytesIO(b'{"error": {"message": "json_schema not supported"}}'))
+        replies = ['{"a":1}', refusal, '{"a":1,"b":"x"}']
+        with patch.object(local_llm.urllib.request, "urlopen", side_effect=self._send(replies, sent)), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(make_adapter().generate_json("t", "Return JSON", {}, SCHEMA), {"a": 1, "b": "x"})
+        self.assertEqual([f.get("type") for f in sent], ["json_object", "json_schema", "json_object"])
+
+    def test_configured_json_schema_and_none_are_unchanged(self):
+        from unittest.mock import patch
+        import local_llm
+        for fmt, expected in (("json_schema", ["json_schema", "json_schema"]), ("none", [None, None])):
+            sent = []
+            replies = ['{"a":1}', '{"a":1,"b":"x"}']
+            with patch.object(local_llm.urllib.request, "urlopen", side_effect=self._send(replies, sent)), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                make_adapter(response_format=fmt).generate_json("t", "Return JSON", {}, SCHEMA)
+            self.assertEqual([f.get("type") for f in sent], expected)
