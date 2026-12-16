@@ -16,7 +16,7 @@ from pathlib import Path
 from sqlalchemy import select
 
 from ..core import paths  # noqa: F401
-from local_llm import build_llm, load_config
+from local_llm import LLMError, build_llm, load_config
 from ..db.models import Job, Screening, Task as TaskRow
 from . import screen as screening
 from .ledger import ingest
@@ -28,6 +28,11 @@ from .sources import inbox as inbox_source
 from .sources import seek as seek_source
 
 RESCREEN_STATUSES = ("new", "held")
+HELD_REASON = "模型不可用，等待下一轮筛选"
+
+
+class ModelUnavailable(Exception):
+    """The model went away after the tick's check: loading the client failed."""
 # what `rescreen` looks at by default: everything already decided that has a JD
 RESCREEN_EXISTING = ("done", "failed", "cancelled", "screened_out", "blocked", "ready")
 
@@ -150,6 +155,13 @@ class Autopilot:
         report["notes"].append("模型启动超时")
         return False
 
+    @staticmethod
+    def _model_lost(report, exc):
+        """The model failed while screening: the remaining jobs wait for the next round."""
+        report["model_online"] = False
+        report["notes"].append(f"筛选时模型不可用，剩余岗位等待下一轮筛选：{exc}")
+        return False
+
     # -- the tick -----------------------------------------------------------------
     def tick(self, trigger="manual", max_pages=None, max_details=None, sources=("inbox", "seek"), mode=None,
              generate=None):
@@ -262,7 +274,10 @@ class Autopilot:
         if not model_online:
             return None
         if llm_holder[0] is None:
-            llm_holder[0] = self.llm_factory()
+            try:
+                llm_holder[0] = self.llm_factory()
+            except LLMError as exc:
+                raise ModelUnavailable(str(exc)) from exc
         llm = llm_holder[0]
         gate = screening.work_rights_gate(jd_text, llm)
         label = "工作权利筛选失败" if gate.get("processing_status") == "error" else screening.VERDICT_LABELS.get(gate["verdict"], gate["verdict"])
@@ -322,6 +337,10 @@ class Autopilot:
         with self.session_factory() as session:
             pending_ids = session.scalars(select(Job.id).where(Job.status.in_(RESCREEN_STATUSES))
                                           .order_by(Job.first_seen)).all()
+        # The model may have been unloaded while collection ran (an idle server
+        # unloads it); check again, starting it if allowed, before screening.
+        if pending_ids and model_online:
+            model_online = self.ensure_model(report)
         llm_holder = [None]
         eligible = []
         known = self._known_stack(report, pending_ids)
@@ -333,10 +352,14 @@ class Autopilot:
                     job.status = "no_jd"
                     session.commit()
                     continue
-                verdict = self._judge(job, jd_text, model_online, llm_holder, known)
+                try:
+                    verdict = self._judge(job, jd_text, model_online, llm_holder, known)
+                except ModelUnavailable as exc:
+                    model_online = self._model_lost(report, exc)
+                    verdict = None
                 if verdict is None:
                     job.status = "held"
-                    report["held"].append(self._brief(job, "模型离线，等待下一轮筛选", ""))
+                    report["held"].append(self._brief(job, HELD_REASON, ""))
                     session.commit()
                     continue
                 session.add(self._screening_row(job, verdict))
@@ -408,6 +431,9 @@ class Autopilot:
                         continue
                 try:
                     verdict = self._judge(job, jd_text, model_online, llm_holder, known)
+                except ModelUnavailable as exc:
+                    model_online = self._model_lost(report, exc)
+                    verdict = None
                 except Exception as exc:  # noqa: BLE001 - one job must not stop the rest
                     report["errors"].append(f"#{job.id} {job.title}：{exc}")
                     continue

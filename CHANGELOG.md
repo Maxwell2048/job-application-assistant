@@ -11,6 +11,9 @@ so changes are grouped by date.
 - Evidence judgments no longer fail in bulk on models that write ASCII double quotes inside JSON strings. After the switch to a Qwen 4 35B build on 2026-12-04, 22–63% of `judge_evidence` requests per day failed. The model began quoting a JD phrase inside `reason`, the quote closed the string, and `json_object` mode let it close the object without `evidence`, `missing_aspects` and `questions_for_user`. With temperature 0 every retry repeated the same object. In one run, 12 of 19 requirements ended unprocessed.
   - The judgment prompt (version 4) asks for 「」 instead of ASCII double quotes inside strings.
   - With `response_format` `json_object`, a retry after a structural or schema failure now sends the schema (`json_schema`), so the server's grammar enforces every required field. A server that rejects `json_schema` returns the remaining attempts to `json_object`. Diagnostics record the format actually sent.
+- A model that unloads while a tick collects no longer leaves the new jobs stuck as "new". The model server unloaded an idle model in the three minutes between the tick's model check and screening; building the client then failed, the exception ended screening at the first job, and ten collected jobs stayed unscreened with no reason on the board.
+  - When there are jobs to screen, the tick checks the model again just before screening and starts it with the configured launcher if needed.
+  - If the model still cannot be reached, the current job and all later jobs become "held" with the reason 模型不可用，等待下一轮筛选, a note records the error, and the next tick screens them. `rescreen` handles the same failure the same way.
 
 ## 2026-12-07
 

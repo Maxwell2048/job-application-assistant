@@ -302,6 +302,53 @@ class TickTests(unittest.TestCase):
                 self.assertEqual(len(report["queued"]), 1)
                 wait_for(client, list(app.state.worker.tasks)[0])
 
+    def test_model_unloaded_during_collection_is_checked_again_before_screening(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            settings = settings_for(root)
+            runner = fake_collector_run(root, [dict(ROWS[0])])
+            llm = FakeLLM([{"verdict": "unspecified", "quote": "", "reason": "x"}])
+            answers = iter([True])   # online when the tick starts, gone once collection is done
+            app = create_app(settings, runner=FakeRunner(root / "outputs"),
+                             autopilot_kwargs={"seek_runner": runner, "llm_factory": lambda: llm,
+                                               "launch": lambda path: None})
+            app.state.worker.pipeline.model_online = lambda: (next(answers, False), "x")
+            with TestClient(app) as client:
+                report = app.state.autopilot.tick(trigger="test")
+                self.assertFalse(report["model_online"])
+                self.assertEqual([h["reason"] for h in report["held"]], ["模型不可用，等待下一轮筛选"])
+                self.assertEqual(report["errors"], [])
+                self.assertEqual(client.get("/api/jobs").json()[0]["status"], "held")
+                self.assertEqual(llm.calls, 0)
+
+    def test_model_lost_while_screening_holds_the_rest_instead_of_leaving_them_new(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            settings = settings_for(root)
+            runner = fake_collector_run(root, [dict(r) for r in ROWS[:2]])
+            llm = FakeLLM([{"verdict": "unspecified", "quote": "", "reason": "x"}] * 2)
+            broken = {"value": True}
+
+            def factory():
+                if broken["value"]:
+                    raise LLMError("本地模型离线或指定模型尚未加载（18081 提供 无已加载模型）")
+                return llm
+            app = create_app(settings, runner=FakeRunner(root / "outputs"),
+                             autopilot_kwargs={"seek_runner": runner, "llm_factory": factory,
+                                               "launch": lambda path: None})
+            app.state.worker.pipeline.model_online = lambda: (True, "x")
+            with TestClient(app) as client:
+                report = app.state.autopilot.tick(trigger="test", generate=False)
+                self.assertFalse(report["model_online"])
+                self.assertEqual(report["errors"], [])
+                self.assertEqual(len(report["held"]), 2)
+                self.assertTrue(any("筛选时模型不可用" in n and "无已加载模型" in n for n in report["notes"]))
+                self.assertEqual({j["status"] for j in client.get("/api/jobs").json()}, {"held"})
+                broken["value"] = False
+                report = app.state.autopilot.tick(trigger="test", generate=False)
+                self.assertEqual(report["held"], [])
+                self.assertNotIn("held", {j["status"] for j in client.get("/api/jobs").json()})
+
     def test_tick_endpoint_and_seek_runner_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
