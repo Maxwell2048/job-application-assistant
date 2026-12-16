@@ -464,7 +464,7 @@ class MatchJobCliTests(unittest.TestCase):
         meta = json.loads((run_dirs[0] / "run_meta.json").read_text(encoding="utf-8"))
         self.assertEqual(meta["run_status"], "complete")
         self.assertEqual(meta["scope"], "full")
-        self.assertEqual(meta["prompts"]["judgment"], "3")
+        self.assertEqual(meta["prompts"]["judgment"], "4")
         self.assertEqual(meta["models"]["generator"]["parameters"],
                          FAKE_GENERATION_PARAMETERS)
         self.assertEqual(meta["models"]["embedding"]["name"],

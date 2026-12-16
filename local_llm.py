@@ -479,6 +479,12 @@ class BaseAdapter:
                 "请根据上述 schema 与任务数据修正，只返回修正后的 JSON。"},
         ]
 
+    def _wire_format(self):
+        """The response_format sent with this request: json_schema while a
+        json_object retry falls back to the schema (see _generate_json)."""
+        fmt = getattr(self, "response_format", "none")
+        return "json_schema" if fmt == "json_object" and getattr(self, "_schema_fallback", False) else fmt
+
     def _record_invalid_output(self, task, attempt, raw, error):
         folder = self.config.get("diagnostics_dir")
         if not folder:
@@ -489,7 +495,7 @@ class BaseAdapter:
             key = str(self.config.get("api_key") or "")
             clean = lambda value: str(value).replace(key, "[redacted]") if key else str(value)
             report = {"task": task, "attempt": attempt, "model": self.model,
-                      "base_url": self.config.get("base_url"), "response_format": self.config.get("response_format"),
+                      "base_url": self.config.get("base_url"), "response_format": self._wire_format(),
                       "error": clean(error), "response": clean(raw)[:65536],
                       "created_at": datetime.datetime.now(datetime.timezone.utc).isoformat()}
             (root / (uuid.uuid4().hex + ".json")).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -526,7 +532,14 @@ class BaseAdapter:
         `validate(data) -> [error strings]` adds program-side checks (quote
         verification, ID ownership) to the same attempt budget, so a caller
         never gets a second full set of retries by calling this twice.
+
+        With response_format json_object, a retry after a structural or schema
+        failure sends the schema itself (json_schema), so the server's grammar
+        enforces every required field. A deterministic model repeats the same
+        malformed object otherwise. A server that rejects json_schema puts the
+        remaining attempts back on json_object.
         """
+        self._schema_fallback = False
         if not isinstance(task, str) or not task.strip():
             raise ConfigError("task 必须是非空字符串")
         if not isinstance(system_prompt, str) or not system_prompt.strip():
@@ -547,6 +560,13 @@ class BaseAdapter:
                 self.last_raw_response = ""
                 raw = self._call_service(messages, timeout, schema)
                 data = extract_json_object(raw, schema)
+            except RequestRejectedError as exc:
+                if not self._schema_fallback:
+                    raise
+                last = exc
+                self._schema_fallback = False
+                self._failed_attempts.append({"type": "schema_rejected", "message": str(exc)[:160]})
+                continue
             except (ServiceError, RequestTimeoutError) as exc:
                 last = exc
                 self._failed_attempts.append({"type": exc.error_type, "message": str(exc)[:160]})
@@ -560,6 +580,7 @@ class BaseAdapter:
                 raw = raw or self.last_raw_response
                 self._record_invalid_output(task, attempt, raw, exc)
                 messages = self._correction(messages, raw, exc)
+                self._schema_fallback = schema is not None
                 if attempt < self.max_attempts:
                     print(f"[local-llm] {task} 第 {attempt} 次尝试输出结构错误，带校验信息重试",
                           file=sys.stderr)
@@ -573,6 +594,7 @@ class BaseAdapter:
             self._failed_attempts.append({"type": "validation", "message": errors[0][:160]})
             self._record_invalid_output(task, attempt, raw, last)
             messages = self._correction(messages, raw, last)
+            self._schema_fallback = schema is not None
             if attempt < self.max_attempts:
                 print(f"[local-llm] {task} 第 {attempt} 次尝试未通过校验，带校验信息重试："
                       f"{errors[0][:200]}" + ("" if len(errors) == 1 else f"（另 {len(errors) - 1} 条）"),
@@ -652,12 +674,12 @@ class OpenAIHttpAdapter(BaseAdapter):
             "temperature": self.temperature,
             "max_tokens": self.max_output_tokens,
         }
-        if self.response_format == "json_schema":
+        if self._wire_format() == "json_schema":
             body["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {"name": "result", "strict": False, "schema": schema or {}},
             }
-        elif self.response_format == "json_object":
+        elif self._wire_format() == "json_object":
             body["response_format"] = {"type": "json_object"}
         body.update(self.extra_body)
         request = urllib.request.Request(
